@@ -1,0 +1,39 @@
+# EgyScribe: SPA routing + performance (Hostinger / LiteSpeed / Apache)
+# ضع هذا الملف داخل مجلد public ليُنسخ تلقائياً إلى dist عند البناء
+
+# --- إعادة كل المسارات إلى index.html (مطلوب مع BrowserRouter) ---
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+  RewriteRule ^index\.html$ - [L]
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  # الملفات الناقصة (صور، سكربتات...) تعطي 404 حقيقي بدل صفحة HTML
+  RewriteCond %{REQUEST_URI} !\.(?:js|css|png|jpe?g|gif|svg|ico|webp|avif|woff2?|ttf|map|json|xml|txt|webmanifest)$ [NC]
+  RewriteRule . /index.html [L]
+</IfModule>
+
+# --- ضغط النصوص ---
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/css text/plain text/xml application/javascript application/json image/svg+xml
+</IfModule>
+
+# --- التخزين المؤقت ---
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresByType text/html "access plus 0 seconds"
+  ExpiresByType text/css "access plus 1 year"
+  ExpiresByType application/javascript "access plus 1 year"
+  ExpiresByType font/woff2 "access plus 1 year"
+  ExpiresByType image/svg+xml "access plus 1 month"
+  ExpiresByType image/png "access plus 1 month"
+  ExpiresByType image/jpeg "access plus 1 month"
+  ExpiresByType image/webp "access plus 1 month"
+  ExpiresByType image/x-icon "access plus 1 month"
+</IfModule>
+
+# --- رؤوس أمان أساسية ---
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>

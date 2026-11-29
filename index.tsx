@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import './index.css';
 
 /* ------------------------------------------------------------------ */
 /*  نصوص ثنائية اللغة للحالات الاستثنائية (تحميل / خطأ)                 */

@@ -1,5 +1,5 @@
 {
-  "name": "eddit.site",
-  "description": "A modern, 3D-styled video streaming platform with dark mode aesthetics, Admin panel for management, and AI-powered assistance.",
+  "name": "EgyScribe",
+  "description": "EgyScribe: a modern bilingual (Arabic and English) movies and TV series website with a mobile-first dark design, admin panel for management, and AI-powered assistance.",
   "requestFramePermissions": []
 }

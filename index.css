@@ -139,3 +139,20 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* أدوات تمرير أفقي (كانت في index.html القديم وتستخدمها بعض المكوّنات) */
+.hide-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.mask-gradient {
+  -webkit-mask-image: linear-gradient(to right, #000 88%, transparent);
+  mask-image: linear-gradient(to right, #000 88%, transparent);
+}
+[dir='rtl'] .mask-gradient {
+  -webkit-mask-image: linear-gradient(to left, #000 88%, transparent);
+  mask-image: linear-gradient(to left, #000 88%, transparent);
+}

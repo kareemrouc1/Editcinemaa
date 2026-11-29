@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Play, ArrowDownUp, Radio, Star, Heart, Clock, Bell, X, Search, Send, MessageCircle } from 'lucide-react';
+import { Play, ArrowDownUp, Radio, Star, Heart, Clock, Bell, X, Search, MessageCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { dataService } from '../services/dataService';
 import {
@@ -137,6 +137,20 @@ const communityStyles: Record<CommunityPlatform, string> = {
 /* ------------------------------------------------------------------ */
 /*  مكوّنات صغيرة                                                      */
 /* ------------------------------------------------------------------ */
+
+const TelegramIcon: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg
+    {...props}
+    xmlns="http://www.w3.org/2000/svg"
+    width="24"
+    height="24"
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    aria-hidden="true"
+  >
+    <path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z" />
+  </svg>
+);
 
 const DiscordIcon: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
   <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -421,7 +435,7 @@ const Home: React.FC<HomeProps> = ({ isTvMode = false }) => {
               title={communityLabel}
               className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-colors ${communityStyles[community.platform]}`}
             >
-              {community.platform === 'telegram' && <Send className="h-5 w-5" aria-hidden="true" />}
+              {community.platform === 'telegram' && <TelegramIcon className="h-5 w-5" />}
               {community.platform === 'discord' && <DiscordIcon className="h-6 w-6" />}
               {community.platform === 'other' && <MessageCircle className="h-5 w-5" aria-hidden="true" />}
             </a>

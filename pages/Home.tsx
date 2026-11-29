@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Play, ArrowDownUp, Radio, Star, Heart, Clock, Bell, X, Search } from 'lucide-react';
+import { Play, ArrowDownUp, Radio, Star, Heart, Clock, Bell, X, Search, Send, MessageCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { dataService } from '../services/dataService';
 import {
@@ -43,7 +43,7 @@ const ui = {
     series: 'مسلسل',
     live: 'مباشر',
     hit: 'رائج',
-    discord: 'انضم إلى مجتمعنا على ديسكورد',
+    community: { telegram: 'تابعنا على تيليجرام', discord: 'انضم إلى مجتمعنا على ديسكورد', other: 'انضم إلى مجتمعنا' },
     dismiss: 'إغلاق الإشعار',
     filters: 'تصفية حسب التصنيف',
     reset: 'مسح التصفية',
@@ -66,7 +66,7 @@ const ui = {
     series: 'Series',
     live: 'LIVE',
     hit: 'HIT',
-    discord: 'Join our Discord community',
+    community: { telegram: 'Join us on Telegram', discord: 'Join our Discord community', other: 'Join our community' },
     dismiss: 'Dismiss notification',
     filters: 'Filter by category',
     reset: 'Clear filters',
@@ -105,6 +105,34 @@ const readDismissed = (): string[] => {
 };
 
 const isBrowsable = (item: ContentItem) => item.type === 'movie' || item.type === 'series';
+
+type CommunityPlatform = 'telegram' | 'discord' | 'other';
+
+/** يتحقق من رابط المجتمع (http/https فقط) ويحدد المنصة من اسم النطاق */
+const parseCommunityLink = (raw?: string): { href: string; platform: CommunityPlatform } | null => {
+  const value = raw?.trim();
+  if (!value) return null;
+  try {
+    const url = new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    const host = url.hostname.toLowerCase();
+    const platform: CommunityPlatform =
+      host === 't.me' || host.endsWith('telegram.me') || host.endsWith('telegram.org')
+        ? 'telegram'
+        : host.includes('discord')
+          ? 'discord'
+          : 'other';
+    return { href: url.toString(), platform };
+  } catch {
+    return null;
+  }
+};
+
+const communityStyles: Record<CommunityPlatform, string> = {
+  telegram: 'bg-[#229ED9] text-white hover:bg-[#1B87B8]',
+  discord: 'bg-[#5865F2] text-white hover:bg-[#4752C4]',
+  other: 'border border-line bg-surface text-ivory hover:border-gold-deep',
+};
 
 /* ------------------------------------------------------------------ */
 /*  مكوّنات صغيرة                                                      */
@@ -218,6 +246,8 @@ const Home: React.FC<HomeProps> = ({ isTvMode = false }) => {
   const [user, setUser] = useState<User | null>(() => dataService.getCurrentUserSync());
   const [showFavorites, setShowFavorites] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+
+  const community = useMemo(() => parseCommunityLink(settings?.discordLink), [settings?.discordLink]);
 
   // جلب البيانات مرة واحدة (الأفلام والقنوات في نفس المصدر ويُفرز حسب الوضع)
   useEffect(() => {
@@ -333,6 +363,8 @@ const Home: React.FC<HomeProps> = ({ isTvMode = false }) => {
 
   const typeLabel = (type: ContentItem['type']) => (type === 'tv' ? text.live : type === 'series' ? text.series : text.movie);
 
+  const communityLabel = community ? text.community[community.platform] : '';
+
   const visibleNotifications = notifications.filter((n) => n.isSticky || !dismissedNotifs.includes(n.id));
   const showHits =
     !isTvMode && hits.length > 0 && !showFavorites && !showHistory && !searchTerm.trim() && activeCategory === 'All';
@@ -380,16 +412,18 @@ const Home: React.FC<HomeProps> = ({ isTvMode = false }) => {
             )}
           </div>
 
-          {settings?.discordLink && (
+          {community && (
             <a
-              href={settings.discordLink}
+              href={community.href}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label={text.discord}
-              title={text.discord}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#5865F2] text-white transition-colors hover:bg-[#4752C4]"
+              aria-label={communityLabel}
+              title={communityLabel}
+              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-colors ${communityStyles[community.platform]}`}
             >
-              <DiscordIcon className="h-6 w-6" />
+              {community.platform === 'telegram' && <Send className="h-5 w-5" aria-hidden="true" />}
+              {community.platform === 'discord' && <DiscordIcon className="h-6 w-6" />}
+              {community.platform === 'other' && <MessageCircle className="h-5 w-5" aria-hidden="true" />}
             </a>
           )}
         </div>

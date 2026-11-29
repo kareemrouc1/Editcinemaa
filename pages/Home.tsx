@@ -1,312 +1,597 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Play, ArrowDownUp, Radio, Star, Heart, Clock, Bell, X, Loader2 } from 'lucide-react';
+import { Play, ArrowDownUp, Radio, Star, Heart, Clock, Bell, X, Search } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { dataService } from '../services/dataService';
-import { ContentItem, CATEGORIES, User, SystemNotification, SiteSettings } from '../types';
+import {
+  ContentItem,
+  CATEGORIES,
+  User,
+  SystemNotification,
+  SiteSettings,
+  Language,
+  categoryLabel,
+  localizedTitle,
+  localizedDescription,
+} from '../types';
 import { useLanguage } from '../contexts/LanguageContext';
+import { SITE_URL, setJsonLd } from '../utils/seo';
 
 interface HomeProps {
-    isTvMode?: boolean;
+  isTvMode?: boolean;
 }
 
+type SortKey = 'newest' | 'oldest' | 'a-z';
+
+/* ------------------------------------------------------------------ */
+/*  النصوص الخاصة بهذه الصفحة (عربي / إنجليزي)                          */
+/* ------------------------------------------------------------------ */
+
+const ui = {
+  ar: {
+    homeTitle: 'أحدث الأفلام والمسلسلات',
+    homeIntro: 'تصفّح مكتبة EgyScribe من الأفلام والمسلسلات العربية والأجنبية، وابحث بالاسم أو التصنيف، وتابع ما بدأت مشاهدته.',
+    tvTitle: 'البث المباشر',
+    tvIntro: 'اختر قناة من القائمة وتابعها مباشرة من هاتفك أو حاسوبك.',
+    searchLabel: 'بحث',
+    clearSearch: 'مسح البحث',
+    sort: 'ترتيب النتائج',
+    newest: 'الأحدث',
+    oldest: 'الأقدم',
+    az: 'أبجدياً',
+    movie: 'فيلم',
+    series: 'مسلسل',
+    live: 'مباشر',
+    hit: 'رائج',
+    discord: 'انضم إلى مجتمعنا على ديسكورد',
+    dismiss: 'إغلاق الإشعار',
+    filters: 'تصفية حسب التصنيف',
+    reset: 'مسح التصفية',
+    loading: 'جارٍ تحميل المحتوى',
+    hint: 'جرّب كلمة بحث أخرى أو امسح التصفية.',
+    results: (n: number) => `عدد النتائج: ${n}`,
+  },
+  en: {
+    homeTitle: 'Latest Movies & Series',
+    homeIntro: 'Browse the EgyScribe library of Arabic and international movies and series, search by title or category, and pick up where you left off.',
+    tvTitle: 'Live TV',
+    tvIntro: 'Pick a channel from the list and watch live from your phone or computer.',
+    searchLabel: 'Search',
+    clearSearch: 'Clear search',
+    sort: 'Sort results',
+    newest: 'Newest',
+    oldest: 'Oldest',
+    az: 'A-Z',
+    movie: 'Movie',
+    series: 'Series',
+    live: 'LIVE',
+    hit: 'HIT',
+    discord: 'Join our Discord community',
+    dismiss: 'Dismiss notification',
+    filters: 'Filter by category',
+    reset: 'Clear filters',
+    loading: 'Loading content',
+    hint: 'Try another search term or clear the filters.',
+    results: (n: number) => `${n} results`,
+  },
+};
+
+const DISMISSED_KEY = 'egyscribe_dismissed_notifs';
+const LEGACY_DISMISSED_KEY = 'eddit_dismissed_notifs';
+const HOME_JSONLD_ID = 'home-itemlist-jsonld';
+
+/* ------------------------------------------------------------------ */
+/*  أدوات مساعدة                                                       */
+/* ------------------------------------------------------------------ */
+
+/** يوحّد الكتابة العربية للبحث: يزيل التشكيل والتطويل ويوحّد الألف والياء والتاء المربوطة */
+const normalizeSearch = (value: string) =>
+  value
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .trim();
+
+const readDismissed = (): string[] => {
+  try {
+    const raw = localStorage.getItem(DISMISSED_KEY) ?? localStorage.getItem(LEGACY_DISMISSED_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+};
+
+const isBrowsable = (item: ContentItem) => item.type === 'movie' || item.type === 'series';
+
+/* ------------------------------------------------------------------ */
+/*  مكوّنات صغيرة                                                      */
+/* ------------------------------------------------------------------ */
+
+const DiscordIcon: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2763-3.68-.2763-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.419-2.1568 2.419zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.419-2.1568 2.419z" />
+  </svg>
+);
+
+const chipBase =
+  'inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-4 text-sm font-semibold transition-colors';
+const chipActive = 'border-gold bg-gold text-ink';
+const chipIdle = 'border-line bg-surface text-mute hover:text-ivory';
+
+const typeStyles: Record<ContentItem['type'], string> = {
+  movie: 'border-white/20 bg-ink/70 text-ivory',
+  series: 'border-gold/40 bg-ink/70 text-gold',
+  tv: 'border-red-400/40 bg-ink/70 text-red-300',
+};
+
+const SkeletonGrid: React.FC = () => (
+  <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4 xl:grid-cols-5" aria-hidden="true">
+    {Array.from({ length: 10 }).map((_, i) => (
+      <li key={i}>
+        <div className="aspect-[2/3] animate-pulse rounded-xl bg-surface" />
+        <div className="mt-2 h-4 w-3/4 animate-pulse rounded bg-surface" />
+      </li>
+    ))}
+  </ul>
+);
+
+type PosterCardProps = {
+  item: ContentItem;
+  lang: Language;
+  progress: number;
+  priority: boolean;
+  typeLabel: string;
+  hitLabel: string;
+};
+
+const PosterCard: React.FC<PosterCardProps> = ({ item, lang, progress, priority, typeLabel, hitLabel }) => {
+  const title = localizedTitle(item, lang);
+  const meta = [item.year, ...item.categories.slice(0, 2).map((c) => categoryLabel(c, lang))]
+    .filter(Boolean)
+    .join(lang === 'ar' ? '، ' : ', ');
+
+  return (
+    <Link to={`/watch/${item.id}`} className="group block">
+      <div className="relative aspect-[2/3] overflow-hidden rounded-xl border border-line bg-surface">
+        <img
+          src={item.thumbnailUrl}
+          alt={title}
+          loading={priority ? 'eager' : 'lazy'}
+          decoding="async"
+          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+        />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-ink/70 to-transparent" />
+
+        <div className="absolute start-2 top-2 flex flex-col items-start gap-1">
+          <div className="flex gap-1">
+            <span className={`rounded-md border px-2 py-0.5 text-[11px] font-bold backdrop-blur-sm ${typeStyles[item.type]}`}>
+              {typeLabel}
+            </span>
+            {item.quality && (
+              <span className="rounded-md border border-white/20 bg-ink/70 px-2 py-0.5 text-[11px] font-bold text-ivory backdrop-blur-sm">
+                {item.quality}
+              </span>
+            )}
+          </div>
+          {item.isHit && <span className="rounded-md bg-gold px-2 py-0.5 text-[11px] font-bold text-ink">{hitLabel}</span>}
+        </div>
+
+        {item.type === 'tv' && <span className="absolute end-2 top-2 h-2.5 w-2.5 rounded-full bg-red-500" aria-hidden="true" />}
+
+        {progress > 0 && (
+          <div className="absolute inset-x-0 bottom-0 h-1 bg-ink/60" aria-hidden="true">
+            <div className="h-full bg-gold" style={{ width: `${progress}%` }} />
+          </div>
+        )}
+      </div>
+
+      <h3 className="mt-2 line-clamp-2 text-sm font-bold leading-snug text-ivory transition-colors group-hover:text-gold sm:text-base">
+        {title}
+      </h3>
+      {meta && <p className="mt-0.5 line-clamp-1 text-xs text-mute">{meta}</p>}
+    </Link>
+  );
+};
+
+/* ------------------------------------------------------------------ */
+/*  الصفحة                                                             */
+/* ------------------------------------------------------------------ */
+
 const Home: React.FC<HomeProps> = ({ isTvMode = false }) => {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
+  const text = ui[lang];
+  const locale = lang === 'ar' ? 'ar-EG' : 'en-US';
+
   const [loading, setLoading] = useState(true);
   const [content, setContent] = useState<ContentItem[]>([]);
-  const [filteredContent, setFilteredContent] = useState<ContentItem[]>([]);
-  const [hits, setHits] = useState<ContentItem[]>([]);
   const [notifications, setNotifications] = useState<SystemNotification[]>([]);
-  const [dismissedNotifs, setDismissedNotifs] = useState<string[]>([]);
+  const [dismissedNotifs, setDismissedNotifs] = useState<string[]>(readDismissed);
   const [settings, setSettings] = useState<SiteSettings | null>(null);
-  
+
   const [activeCategory, setActiveCategory] = useState<string>('All');
-  const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'a-z'>('newest');
+  const [sortBy, setSortBy] = useState<SortKey>('newest');
   const [searchTerm, setSearchTerm] = useState('');
-  
-  const [user, setUser] = useState<User | null>(null);
+
+  const [user, setUser] = useState<User | null>(() => dataService.getCurrentUserSync());
   const [showFavorites, setShowFavorites] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
 
+  // جلب البيانات مرة واحدة (الأفلام والقنوات في نفس المصدر ويُفرز حسب الوضع)
   useEffect(() => {
-    const fetchData = async () => {
-        setLoading(true);
-        const data = await dataService.getContent();
+    let cancelled = false;
+
+    Promise.all([dataService.getContent(), dataService.getNotifications(), dataService.getSettings()])
+      .then(([data, notifs, sets]) => {
+        if (cancelled) return;
         setContent(data);
-        setHits(data.filter(i => i.isHit && !isTvMode && (i.type === 'movie' || i.type === 'series')));
-        
-        const notifs = await dataService.getNotifications();
         setNotifications(notifs);
-        
-        const sets = await dataService.getSettings();
         setSettings(sets);
-        
-        setLoading(false);
+      })
+      .catch((error) => console.error('[EgyScribe] Failed to load home data', error))
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
     };
-    
-    fetchData();
+  }, []);
+
+  // التبديل بين /  و /tv يعيد الضبط دون إعادة تحميل الصفحة
+  useEffect(() => {
     setUser(dataService.getCurrentUserSync());
-    
-    const dismissed = localStorage.getItem('eddit_dismissed_notifs');
-    if (dismissed) setDismissedNotifs(JSON.parse(dismissed));
-    
     setActiveCategory('All');
     setSearchTerm('');
     setShowFavorites(false);
     setShowHistory(false);
   }, [isTvMode]);
 
-  useEffect(() => {
-    let result = [...content];
+  const hits = useMemo(() => content.filter((item) => item.isHit && isBrowsable(item)), [content]);
 
-    // Filter by Mode
-    if (isTvMode) {
-        result = result.filter(item => item.type === 'tv');
-    } else {
-        result = result.filter(item => item.type === 'movie' || item.type === 'series');
-    }
+  const filteredContent = useMemo(() => {
+    let result = content.filter((item) => (isTvMode ? item.type === 'tv' : isBrowsable(item)));
 
-    // Special User Filters
     if (showFavorites && user) {
-        result = result.filter(item => user.favorites.includes(item.id));
+      result = result.filter((item) => user.favorites.includes(item.id));
     } else if (showHistory && user) {
-        const historyIds = Object.keys(user.watchHistory);
-        result = result.filter(item => historyIds.includes(item.id));
-    } else {
-        if (activeCategory !== 'All') {
-            result = result.filter(item => item.categories.includes(activeCategory));
-        }
+      const historyIds = Object.keys(user.watchHistory);
+      result = result.filter((item) => historyIds.includes(item.id));
+    } else if (activeCategory !== 'All') {
+      result = result.filter((item) => item.categories.includes(activeCategory));
     }
 
-    if (searchTerm) {
-        result = result.filter(item => item.title.toLowerCase().includes(searchTerm.toLowerCase()));
+    const query = normalizeSearch(searchTerm);
+    if (query) {
+      result = result.filter((item) => normalizeSearch(`${item.title} ${item.titleAr ?? ''}`).includes(query));
     }
 
     if (sortBy === 'newest') {
       result.sort((a, b) => new Date(b.addedAt).getTime() - new Date(a.addedAt).getTime());
     } else if (sortBy === 'oldest') {
       result.sort((a, b) => new Date(a.addedAt).getTime() - new Date(b.addedAt).getTime());
-    } else if (sortBy === 'a-z') {
-      result.sort((a, b) => a.title.localeCompare(b.title));
+    } else {
+      result.sort((a, b) => localizedTitle(a, lang).localeCompare(localizedTitle(b, lang), lang));
     }
 
-    setFilteredContent(result);
-  }, [content, activeCategory, sortBy, searchTerm, isTvMode, showFavorites, showHistory, user]);
+    return result;
+  }, [content, isTvMode, showFavorites, showHistory, user, activeCategory, searchTerm, sortBy, lang]);
+
+  // بيانات منظّمة لقائمة الأفلام والمسلسلات (تساعد محركات البحث على فهم الصفحة)
+  useEffect(() => {
+    const items = isTvMode
+      ? []
+      : content
+          .filter(isBrowsable)
+          .sort((a, b) => new Date(b.addedAt).getTime() - new Date(a.addedAt).getTime())
+          .slice(0, 20);
+
+    if (loading || items.length === 0) {
+      setJsonLd(HOME_JSONLD_ID, null);
+      return;
+    }
+
+    setJsonLd(HOME_JSONLD_ID, {
+      '@context': 'https://schema.org',
+      '@type': 'ItemList',
+      itemListElement: items.map((item, index) => ({
+        '@type': 'ListItem',
+        position: index + 1,
+        url: `${SITE_URL}/watch/${item.id}`,
+        name: localizedTitle(item, lang),
+      })),
+    });
+
+    return () => setJsonLd(HOME_JSONLD_ID, null);
+  }, [content, isTvMode, loading, lang]);
 
   const dismissNotification = (id: string) => {
-      const newDismissed = [...dismissedNotifs, id];
-      setDismissedNotifs(newDismissed);
-      localStorage.setItem('eddit_dismissed_notifs', JSON.stringify(newDismissed));
+    const next = [...dismissedNotifs, id];
+    setDismissedNotifs(next);
+    try {
+      localStorage.setItem(DISMISSED_KEY, JSON.stringify(next));
+    } catch {
+      /* التخزين غير متاح: يُخفى الإشعار طوال الجلسة فقط */
+    }
   };
 
   const getWatchProgressPercent = (itemId: string) => {
-      if (!user) return 0;
-      const history = user.watchHistory[itemId];
-      if (!history || history.duration === 0) return 0;
-      return Math.min((history.timestamp / history.duration) * 100, 100);
+    if (!user) return 0;
+    const history = user.watchHistory[itemId];
+    if (!history || history.duration === 0) return 0;
+    return Math.min((history.timestamp / history.duration) * 100, 100);
   };
 
-  const visibleNotifications = notifications.filter(n => n.isSticky || !dismissedNotifs.includes(n.id));
+  const resetFilters = () => {
+    setActiveCategory('All');
+    setSearchTerm('');
+    setShowFavorites(false);
+    setShowHistory(false);
+  };
 
-  // Discord Icon
-  function DiscordIcon(props: any) {
-    return (
-        <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2763-3.68-.2763-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.419-2.1568 2.419zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.419-2.1568 2.419z"/></svg>
-    );
-  }
-  
-  if (loading) {
-      return <div className="min-h-screen flex items-center justify-center"><Loader2 className="w-10 h-10 animate-spin text-dodgerblue" /></div>
-  }
+  const typeLabel = (type: ContentItem['type']) => (type === 'tv' ? text.live : type === 'series' ? text.series : text.movie);
+
+  const visibleNotifications = notifications.filter((n) => n.isSticky || !dismissedNotifs.includes(n.id));
+  const showHits =
+    !isTvMode && hits.length > 0 && !showFavorites && !showHistory && !searchTerm.trim() && activeCategory === 'All';
+  const hasActiveFilters = activeCategory !== 'All' || showFavorites || showHistory || searchTerm.trim() !== '';
+  const allActive = activeCategory === 'All' && !showFavorites && !showHistory;
 
   return (
-    <div className="container mx-auto px-6 py-12">
-
-      {/* SYSTEM NOTIFICATIONS */}
-      {visibleNotifications.length > 0 && !isTvMode && (
-          <div className="mb-12 space-y-4">
-              <AnimatePresence>
-                  {visibleNotifications.map(notif => (
-                      <motion.div 
-                        key={notif.id}
-                        initial={{ opacity: 0, y: -20 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, scale: 0.95 }}
-                        className={`p-4 rounded-xl border border-l-4 flex gap-4 items-start relative shadow-lg ${
-                            notif.isSticky 
-                            ? 'bg-dodgerblue/10 border-dodgerblue/30 border-l-dodgerblue' 
-                            : 'bg-white/5 border-white/10 border-l-white/50'
-                        }`}
-                      >
-                          <div className={`p-2 rounded-full ${notif.isSticky ? 'bg-dodgerblue/20 text-dodgerblue' : 'bg-white/10 text-gray-300'}`}>
-                              <Bell className="w-5 h-5" />
-                          </div>
-                          <div className="flex-1">
-                              <h3 className="font-bold text-lg mb-1">{notif.title}</h3>
-                              <p className="text-gray-300 text-sm leading-relaxed">{notif.message}</p>
-                              <div className="text-[10px] text-gray-500 mt-2">{new Date(notif.createdAt).toLocaleString()}</div>
-                          </div>
-                          {!notif.isSticky && (
-                              <button 
-                                onClick={() => dismissNotification(notif.id)}
-                                className="p-1 hover:bg-white/10 rounded-full transition-colors text-gray-400 hover:text-white"
-                              >
-                                  <X className="w-4 h-4" />
-                              </button>
-                          )}
-                          {notif.isSticky && (
-                               <div className="absolute top-2 right-2">
-                                   <div className="w-2 h-2 rounded-full bg-dodgerblue animate-pulse"></div>
-                               </div>
-                          )}
-                      </motion.div>
-                  ))}
-              </AnimatePresence>
-          </div>
-      )}
-      
-      {/* HITS SECTION */}
-      {!isTvMode && hits.length > 0 && !showFavorites && !showHistory && !searchTerm && activeCategory === 'All' && (
-        <div className="mb-16">
-            <h2 className="text-2xl font-bold mb-6 flex items-center gap-2 text-yellow-500">
-                <Star className="fill-current" /> {t('hits')}
-            </h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                {hits.slice(0, 2).map(item => (
-                    <Link key={item.id} to={`/watch/${item.id}`} className="group relative rounded-3xl overflow-hidden aspect-video border border-white/10 shadow-2xl block">
-                        <img src={item.thumbnailUrl} className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110 opacity-60 group-hover:opacity-100" />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent flex flex-col justify-end p-8">
-                            <h3 className="text-4xl font-bold text-white mb-2">{item.title}</h3>
-                            <p className="text-gray-300 line-clamp-2 mb-4">{item.description}</p>
-                            <span className="inline-flex items-center gap-2 bg-dodgerblue text-white px-6 py-2 rounded-full font-bold group-hover:bg-blue-600 transition-colors w-fit">
-                                <Play className="w-4 h-4 fill-current" /> {t('watch_now')}
-                            </span>
-                        </div>
-                    </Link>
-                ))}
-            </div>
-        </div>
-      )}
-
-      {/* Header */}
-      <div className="flex flex-col md:flex-row justify-between items-end mb-12 gap-6">
-        <div>
-          <h1 className="text-4xl md:text-6xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-white to-gray-500 mb-4 flex items-center gap-4">
-            {isTvMode ? (
-                <>
-                 <span className="text-green-500"><Radio className="w-12 h-12 md:w-16 md:h-16" /></span> {t('liveTv')}
-                </>
-            ) : (
-                t('browse')
-            )}
+    <div className="container mx-auto px-4 py-8 sm:px-6 md:py-12">
+      {/* العنوان الرئيسي + البحث */}
+      <header className="mb-6 flex flex-col gap-5 md:mb-10 md:flex-row md:items-end md:justify-between">
+        <div className="max-w-2xl">
+          <h1 className="flex items-center gap-3 text-3xl font-extrabold leading-tight text-ivory md:text-5xl">
+            {isTvMode && <Radio className="h-8 w-8 shrink-0 text-gold md:h-11 md:w-11" aria-hidden="true" />}
+            {isTvMode ? text.tvTitle : text.homeTitle}
           </h1>
+          <p className="mt-3 text-mute md:text-lg">{isTvMode ? text.tvIntro : text.homeIntro}</p>
         </div>
-        
-        <div className="w-full md:w-auto flex items-center gap-2">
-            <input 
-                type="text" 
-                placeholder={isTvMode ? t('search_channels') : t('search_placeholder')} 
-                className="flex-1 md:w-64 bg-white/5 border border-white/10 rounded-xl px-4 py-2 text-white focus:border-dodgerblue focus:outline-none"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-            />
-            {settings?.discordLink && (
-                <a href={settings.discordLink} target="_blank" rel="noopener noreferrer" className="p-2 bg-[#5865F2] hover:bg-[#4752C4] rounded-xl text-white transition-colors" title="Join our Discord">
-                    <DiscordIcon className="w-6 h-6" />
-                </a>
-            )}
-        </div>
-      </div>
 
-      {/* Filters Bar */}
-      <div className="sticky top-20 z-40 bg-black/80 backdrop-blur-xl border-y border-white/5 py-4 mb-8 -mx-6 px-6 flex flex-wrap gap-4 items-center justify-between">
-        <div className="flex gap-2 overflow-x-auto pb-2 md:pb-0 hide-scrollbar mask-gradient items-center">
-          
-          {user && !isTvMode && (
-              <>
-                <button onClick={() => { setShowFavorites(!showFavorites); setShowHistory(false); setActiveCategory('All'); }} className={`px-4 py-1.5 rounded-full text-sm font-medium transition-all flex items-center gap-2 ${showFavorites ? 'bg-pink-600 text-white' : 'bg-white/5 text-gray-400 hover:text-white'}`}>
-                    <Heart className="w-3 h-3" /> {t('favorites')}
-                </button>
-                <button onClick={() => { setShowHistory(!showHistory); setShowFavorites(false); setActiveCategory('All'); }} className={`px-4 py-1.5 rounded-full text-sm font-medium transition-all flex items-center gap-2 ${showHistory ? 'bg-purple-600 text-white' : 'bg-white/5 text-gray-400 hover:text-white'}`}>
-                    <Clock className="w-3 h-3" /> {t('history')}
-                </button>
-                <div className="w-px h-6 bg-white/10 mx-2"></div>
-              </>
+        <div className="flex w-full items-center gap-2 md:w-auto">
+          <div className="relative flex-1 md:w-72 md:flex-none">
+            <label htmlFor="home-search" className="sr-only">
+              {text.searchLabel}
+            </label>
+            <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-mute" aria-hidden="true" />
+            <input
+              id="home-search"
+              type="search"
+              inputMode="search"
+              enterKeyHint="search"
+              autoComplete="off"
+              placeholder={isTvMode ? t('search_channels') : t('search_placeholder')}
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="h-11 w-full rounded-xl border border-line bg-surface ps-10 pe-11 text-base text-ivory placeholder:text-mute focus:border-gold focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+            />
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => setSearchTerm('')}
+                aria-label={text.clearSearch}
+                className="absolute end-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-mute hover:text-ivory"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+
+          {settings?.discordLink && (
+            <a
+              href={settings.discordLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={text.discord}
+              title={text.discord}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#5865F2] text-white transition-colors hover:bg-[#4752C4]"
+            >
+              <DiscordIcon className="h-6 w-6" />
+            </a>
+          )}
+        </div>
+      </header>
+
+      {loading ? (
+        <div role="status" aria-label={text.loading}>
+          <SkeletonGrid />
+        </div>
+      ) : (
+        <>
+          {/* إشعارات النظام */}
+          {visibleNotifications.length > 0 && !isTvMode && (
+            <section className="mb-8 space-y-3 md:mb-12">
+              <AnimatePresence>
+                {visibleNotifications.map((notif) => (
+                  <motion.div
+                    key={notif.id}
+                    initial={{ opacity: 0, y: -12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.97 }}
+                    className={`relative flex items-start gap-3 rounded-xl border border-s-4 p-4 ${
+                      notif.isSticky ? 'border-gold/30 border-s-gold bg-gold/10' : 'border-line border-s-mute bg-surface'
+                    }`}
+                  >
+                    <div className={`rounded-full p-2 ${notif.isSticky ? 'bg-gold/20 text-gold' : 'bg-white/10 text-mute'}`}>
+                      <Bell className="h-5 w-5" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <h2 className="mb-1 text-base font-bold text-ivory md:text-lg">{notif.title}</h2>
+                      <p className="text-sm leading-relaxed text-ivory/80">{notif.message}</p>
+                      <time dateTime={notif.createdAt} className="mt-2 block text-xs text-mute">
+                        {new Date(notif.createdAt).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })}
+                      </time>
+                    </div>
+                    {!notif.isSticky && (
+                      <button
+                        type="button"
+                        onClick={() => dismissNotification(notif.id)}
+                        aria-label={text.dismiss}
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-mute transition-colors hover:bg-white/10 hover:text-ivory"
+                      >
+                        <X className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    )}
+                  </motion.div>
+                ))}
+              </AnimatePresence>
+            </section>
           )}
 
-          <button onClick={() => { setActiveCategory('All'); setShowFavorites(false); setShowHistory(false); }} className={`px-4 py-1.5 rounded-full text-sm font-medium transition-all whitespace-nowrap ${activeCategory === 'All' && !showFavorites && !showHistory ? 'bg-dodgerblue text-white shadow-[0_0_15px_rgba(30,144,255,0.4)]' : 'bg-white/5 text-gray-400 hover:bg-white/10'}`}>{t('all')}</button>
-          
-          {!showFavorites && !showHistory && CATEGORIES.map(cat => (
-            <button key={cat} onClick={() => setActiveCategory(cat)} className={`px-4 py-1.5 rounded-full text-sm font-medium transition-all whitespace-nowrap ${activeCategory === cat ? 'bg-dodgerblue text-white shadow-[0_0_15px_rgba(30,144,255,0.4)]' : 'bg-white/5 text-gray-400 hover:bg-white/10'}`}>{cat}</button>
-          ))}
-        </div>
-
-        <div className="flex items-center gap-2">
-            <ArrowDownUp className="w-4 h-4 text-gray-500" />
-            <select value={sortBy} onChange={(e) => setSortBy(e.target.value as any)} className="bg-transparent text-sm text-gray-300 focus:outline-none cursor-pointer">
-                <option value="newest" className="bg-darkbg">Newest</option>
-                <option value="oldest" className="bg-darkbg">Oldest</option>
-                <option value="a-z" className="bg-darkbg">A-Z</option>
-            </select>
-        </div>
-      </div>
-
-      {/* Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-6">
-        <AnimatePresence mode='popLayout'>
-        {filteredContent.map((item) => (
-          <motion.div layout key={item.id} initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} transition={{ duration: 0.3 }}>
-            <Link to={`/watch/${item.id}`} className="group block h-full">
-              {/* Image Container - Switched to aspect-[2/3] for posters */}
-              <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-gray-900 border border-white/5 shadow-2xl z-10 transform-gpu">
-                <img 
-                    src={item.thumbnailUrl} 
-                    alt={item.title} 
-                    className="w-full h-full object-cover object-center transition-transform duration-700 group-hover:scale-110 opacity-80 group-hover:opacity-100 will-change-transform" 
-                />
-                
-                {/* Badges */}
-                <div className="absolute top-3 left-3 flex flex-col gap-1 items-start z-20">
-                    <div className="flex gap-1">
-                        <span className={`px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider backdrop-blur-md border ${item.type === 'series' ? 'bg-purple-500/20 border-purple-500/30 text-purple-300' : item.type === 'tv' ? 'bg-green-500/20 border-green-500/30 text-green-300' : 'bg-blue-500/20 border-blue-500/30 text-blue-300'}`}>
-                            {item.type === 'tv' ? 'LIVE' : item.type}
-                        </span>
-                        {item.quality && <span className="px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider backdrop-blur-md bg-white/10 text-white border border-white/20">{item.quality}</span>}
+          {/* الأكثر رواجاً */}
+          {showHits && (
+            <section className="mb-10 md:mb-14">
+              <h2 className="mb-4 flex items-center gap-2 text-xl font-bold text-gold md:mb-6 md:text-2xl">
+                <Star className="h-5 w-5 fill-current" aria-hidden="true" /> {t('hits')}
+              </h2>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6">
+                {hits.slice(0, 2).map((item) => (
+                  <Link
+                    key={item.id}
+                    to={`/watch/${item.id}`}
+                    className="group relative block aspect-[16/10] overflow-hidden rounded-2xl border border-line bg-surface md:aspect-video"
+                  >
+                    <img
+                      src={item.thumbnailUrl}
+                      alt={localizedTitle(item, lang)}
+                      loading="eager"
+                      decoding="async"
+                      className="h-full w-full object-cover opacity-90 transition-transform duration-500 group-hover:scale-105"
+                    />
+                    <div className="absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-ink via-ink/50 to-transparent p-5 md:p-8">
+                      <h3 className="mb-2 text-2xl font-bold leading-tight text-ivory md:text-4xl">{localizedTitle(item, lang)}</h3>
+                      <p className="mb-4 line-clamp-2 text-sm text-ivory/80 md:text-base">{localizedDescription(item, lang)}</p>
+                      <span className="inline-flex min-h-[44px] w-fit items-center gap-2 rounded-full bg-gold px-6 font-bold text-ink transition-colors group-hover:bg-gold-soft">
+                        <Play className="h-4 w-4 fill-current" aria-hidden="true" /> {t('watch_now')}
+                      </span>
                     </div>
-                    {item.isHit && <span className="px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider backdrop-blur-md bg-yellow-500 text-black border border-yellow-400">HIT</span>}
-                </div>
-
-                {item.type === 'tv' && (<div className="absolute top-3 right-3 flex items-center gap-1 z-20"><span className="w-2 h-2 bg-red-500 rounded-full animate-pulse shadow-[0_0_10px_red]"></span></div>)}
-
-                <div className="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-transparent flex flex-col justify-end p-4 z-20 pointer-events-none">
-                  <div className="transform translate-y-4 group-hover:translate-y-0 transition-transform duration-300">
-                    <h3 className="text-lg font-bold text-white mb-1 leading-tight group-hover:text-dodgerblue transition-colors line-clamp-2">{item.title}</h3>
-                    <div className="flex flex-wrap gap-2 mb-2">
-                        {item.categories.slice(0, 2).map(c => (<span key={c} className="text-[10px] text-gray-400 bg-white/5 px-1.5 py-0.5 rounded">{c}</span>))}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Watch Progress Bar */}
-                {user && getWatchProgressPercent(item.id) > 0 && (
-                    <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-gray-800/50 z-30 backdrop-blur-sm">
-                        <div 
-                            className="h-full bg-dodgerblue shadow-[0_0_10px_dodgerblue]" 
-                            style={{ width: `${getWatchProgressPercent(item.id)}%` }} 
-                        />
-                    </div>
-                )}
+                  </Link>
+                ))}
               </div>
-            </Link>
-          </motion.div>
-        ))}
-        </AnimatePresence>
-      </div>
-      
-      {filteredContent.length === 0 && (
-        <div className="text-center py-20 text-gray-500">
-            {t('no_content')}
-        </div>
+            </section>
+          )}
+
+          {/* شريط التصفية */}
+          <div className="sticky top-[calc(4rem_+_env(safe-area-inset-top))] z-40 -mx-4 mb-6 flex items-center gap-3 border-y border-line bg-ink/90 px-4 py-3 backdrop-blur-md sm:-mx-6 sm:px-6 md:top-[calc(5rem_+_env(safe-area-inset-top))]">
+            <div role="group" aria-label={text.filters} className="hide-scrollbar flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
+              {user && !isTvMode && (
+                <>
+                  <button
+                    type="button"
+                    aria-pressed={showFavorites}
+                    onClick={() => {
+                      setShowFavorites(!showFavorites);
+                      setShowHistory(false);
+                      setActiveCategory('All');
+                    }}
+                    className={`${chipBase} ${showFavorites ? chipActive : chipIdle}`}
+                  >
+                    <Heart className="h-4 w-4" aria-hidden="true" /> {t('favorites')}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={showHistory}
+                    onClick={() => {
+                      setShowHistory(!showHistory);
+                      setShowFavorites(false);
+                      setActiveCategory('All');
+                    }}
+                    className={`${chipBase} ${showHistory ? chipActive : chipIdle}`}
+                  >
+                    <Clock className="h-4 w-4" aria-hidden="true" /> {t('history')}
+                  </button>
+                  <span className="h-6 w-px shrink-0 bg-line" aria-hidden="true" />
+                </>
+              )}
+
+              <button
+                type="button"
+                aria-pressed={allActive}
+                onClick={() => {
+                  setActiveCategory('All');
+                  setShowFavorites(false);
+                  setShowHistory(false);
+                }}
+                className={`${chipBase} ${allActive ? chipActive : chipIdle}`}
+              >
+                {t('all')}
+              </button>
+
+              {!showFavorites &&
+                !showHistory &&
+                CATEGORIES.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    aria-pressed={activeCategory === cat}
+                    onClick={() => setActiveCategory(cat)}
+                    className={`${chipBase} ${activeCategory === cat ? chipActive : chipIdle}`}
+                  >
+                    {categoryLabel(cat, lang)}
+                  </button>
+                ))}
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              <ArrowDownUp className="h-4 w-4 text-mute" aria-hidden="true" />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortKey)}
+                aria-label={text.sort}
+                className="h-10 cursor-pointer bg-transparent text-[16px] text-ivory focus:outline-none sm:text-sm"
+              >
+                <option value="newest" className="bg-ink text-ivory">
+                  {text.newest}
+                </option>
+                <option value="oldest" className="bg-ink text-ivory">
+                  {text.oldest}
+                </option>
+                <option value="a-z" className="bg-ink text-ivory">
+                  {text.az}
+                </option>
+              </select>
+            </div>
+          </div>
+
+          <p className="sr-only" aria-live="polite">
+            {text.results(filteredContent.length)}
+          </p>
+
+          {/* الشبكة */}
+          {filteredContent.length > 0 ? (
+            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4 xl:grid-cols-5">
+              {filteredContent.map((item, index) => (
+                <li key={item.id}>
+                  <PosterCard
+                    item={item}
+                    lang={lang}
+                    progress={getWatchProgressPercent(item.id)}
+                    priority={index < 4}
+                    typeLabel={typeLabel(item.type)}
+                    hitLabel={text.hit}
+                  />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="py-16 text-center">
+              <p className="text-lg font-semibold text-ivory">{t('no_content')}</p>
+              <p className="mt-1 text-sm text-mute">{text.hint}</p>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="mt-5 min-h-[44px] rounded-xl border border-line px-5 font-semibold text-ivory transition-colors hover:border-gold-deep"
+                >
+                  {text.reset}
+                </button>
+              )}
+            </div>
+          )}
+        </>
       )}
     </div>
   );
